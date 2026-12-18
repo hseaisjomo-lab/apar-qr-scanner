@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#00285B">
+  <title>Scanner QR APAR</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    *{box-sizing:border-box} body{margin:0;background:#f4f6f9;color:#172033;font-family:Arial,sans-serif;min-height:100vh}
+    main{max-width:560px;margin:0 auto;padding:20px 16px 36px}.card{background:#fff;border:1px solid #d8dde5;border-radius:18px;padding:18px;box-shadow:0 5px 20px #0b24400d}
+    h1{font-size:22px;margin:0 0 7px;color:#00285B}.muted{color:#5b6472;font-size:14px;line-height:1.5}
+    button{width:100%;border:0;border-radius:12px;padding:15px 16px;background:#ea580c;color:white;font-size:16px;font-weight:700;margin-top:14px;cursor:pointer}
+    button.secondary{background:#00285B} button:disabled{opacity:.55;cursor:not-allowed}
+    #reader{width:100%;margin-top:16px;overflow:hidden;border-radius:12px} #status{padding:12px;border-radius:10px;background:#eef2f7;margin-top:14px;font-size:14px;line-height:1.45}
+    .success{background:#dcfce7!important;color:#166534}.error{background:#fee2e2!important;color:#991b1b}
+    .small{font-size:12px;color:#687385;margin-top:16px;line-height:1.5}
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>Scanner QR APAR</h1>
+    <div class="muted">Arahkan kamera belakang ke QR pada tabung APAR. Setelah terbaca, kode akan dikirim kembali ke halaman Monitoring APAR.</div>
+    <button id="startBtn" type="button">Mulai Kamera</button>
+    <div id="reader"></div>
+    <div id="status">Tekan “Mulai Kamera”, lalu izinkan akses kamera ketika browser meminta izin.</div>
+    <button id="stopBtn" class="secondary" type="button" hidden>Matikan Kamera</button>
+    <p class="small">Jika izin kamera ditolak, buka pengaturan situs pada browser dan izinkan Camera. Pastikan halaman ini dibuka melalui HTTPS dan tidak berada di dalam iframe.</p>
+  </section>
+</main>
+<script>
+(function(){
+  const startBtn=document.getElementById('startBtn');
+  const stopBtn=document.getElementById('stopBtn');
+  const statusBox=document.getElementById('status');
+  let scanner=null, active=false, locked=false;
+  function status(text,kind){statusBox.textContent=text;statusBox.className=kind||'';}
+  async function stop(){
+    if(!scanner)return;
+    try{if(scanner.isScanning)await scanner.stop();}catch(e){console.warn(e);}
+    try{scanner.clear();}catch(e){}
+    scanner=null;active=false;startBtn.hidden=false;startBtn.disabled=false;stopBtn.hidden=true;
+  }
+  startBtn.addEventListener('click',async function(){
+    if(active||!window.Html5Qrcode){status('Library scanner belum termuat. Periksa koneksi internet lalu muat ulang halaman.','error');return;}
+    startBtn.disabled=true;status('Meminta izin kamera...');
+    try{
+      scanner=new Html5Qrcode('reader',{verbose:false});
+      await scanner.start({facingMode:'environment'},{fps:10,qrbox:function(w,h){const s=Math.floor(Math.min(260,w*.82,h*.82));return{width:s,height:s};},aspectRatio:1},async function(decodedText){
+        if(locked)return;locked=true;
+        const code=String(decodedText||'').trim();
+        await stop();
+        if(!code){status('QR terbaca tetapi isinya kosong. Coba lagi.','error');locked=false;return;}
+        if(!window.opener||window.opener.closed){status('QR terbaca: '+code+'. Namun tab aplikasi asal tidak tersedia. Kembali ke aplikasi dan masukkan kode secara manual.','error');return;}
+        window.opener.postMessage({type:'APAR_QR_RESULT',code:code},'*');
+        status('QR berhasil dibaca: '+code+'. Kode sudah dikirim ke aplikasi Monitoring APAR. Silakan kembali ke tab aplikasi.','success');
+        startBtn.hidden=true;
+      },function(){});
+      active=true;startBtn.hidden=true;stopBtn.hidden=false;status('Kamera aktif. Arahkan QR ke dalam kotak pemindaian.');
+    }catch(err){
+      console.error(err);await stop();
+      let msg='Gagal membuka kamera: '+(err.message||String(err));
+      if(err.name==='NotAllowedError'||err.name==='PermissionDeniedError')msg='Izin kamera ditolak. Izinkan Camera pada pengaturan situs browser, lalu muat ulang halaman.';
+      else if(err.name==='NotFoundError')msg='Kamera tidak ditemukan pada perangkat.';
+      else if(err.name==='NotReadableError')msg='Kamera sedang dipakai aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi.';
+      status(msg,'error');startBtn.disabled=false;
+    }
+  });
+  stopBtn.addEventListener('click',async function(){await stop();status('Kamera dimatikan. Tekan Mulai Kamera untuk memindai lagi.');});
+  window.addEventListener('pagehide',function(){if(scanner&&scanner.isScanning)scanner.stop().catch(function(){});});
+})();
+</script>
+</body>
+</html>
